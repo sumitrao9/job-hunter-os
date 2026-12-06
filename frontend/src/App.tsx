@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, type Application, type ApplicationStatus, type Job, type Summary } from './api';
+import {
+  api,
+  type Application,
+  type ApplicationStatus,
+  type DiscoveryResult,
+  type DiscoverySource,
+  type Job,
+  type Summary,
+} from './api';
 
 type View = 'overview' | 'jobs' | 'pipeline';
 
@@ -83,7 +91,107 @@ function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
-function Overview({ summary }: { summary: Summary }) {
+function DiscoveryPanel({ onImported }: { onImported: () => void }) {
+  const sources = useAsync<{ sources: DiscoverySource[] }>(() => api.discoverySources(), []);
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<DiscoveryResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const list = sources.data?.sources ?? [];
+  const key = (source: DiscoverySource, index: number) => `${index}:${source.url}`;
+  const chosen = list.filter((source, index) => selected[key(source, index)]);
+
+  const run = async () => {
+    setRunning(true);
+    setError(null);
+    setResult(null);
+    try {
+      const value = await api.runDiscovery(chosen);
+      setResult(value);
+      onImported();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <section className="panel">
+      <header className="panel-head">
+        <h2>Discovery</h2>
+        <p className="muted small">
+          Public job-board and ATS APIs. Pick the boards to query; results are deduplicated before they land.
+        </p>
+      </header>
+
+      {sources.loading ? <p className="muted">Loading sources…</p> : null}
+      {sources.error ? <ErrorBanner message={sources.error} onRetry={sources.reload} /> : null}
+
+      {list.length > 0 ? (
+        <>
+          <div className="source-list">
+            {list.map((source, index) => {
+              const id = key(source, index);
+              return (
+                <label className="source-option" key={id} htmlFor={id}>
+                  <input
+                    id={id}
+                    type="checkbox"
+                    checked={Boolean(selected[id])}
+                    onChange={(event) =>
+                      setSelected((current) => ({ ...current, [id]: event.target.checked }))
+                    }
+                  />
+                  <span>
+                    <strong>{source.company ?? source.name ?? source.kind}</strong>
+                    <span className="muted small block">{source.kind}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="actions">
+            <button
+              className="btn"
+              type="button"
+              disabled={running || chosen.length === 0}
+              onClick={() => void run()}
+            >
+              {running ? 'Running…' : chosen.length ? `Run ${chosen.length} selected` : 'Run discovery'}
+            </button>
+            <button
+              className="btn btn-quiet"
+              type="button"
+              disabled={running || list.length === 0}
+              onClick={() =>
+                setSelected(Object.fromEntries(list.map((source, index) => [key(source, index), true])))
+              }
+            >
+              Select all
+            </button>
+            <button className="btn btn-quiet" type="button" disabled={running} onClick={() => setSelected({})}>
+              Clear
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {error ? <p className="notice">{error}</p> : null}
+      {result ? (
+        <p className="notice">
+          Imported {result.imported} new listing{result.imported === 1 ? '' : 's'}, skipped {result.duplicates}{' '}
+          duplicate{result.duplicates === 1 ? '' : 's'}, {result.failed} source
+          {result.failed === 1 ? '' : 's'} failed.           {result.total_found} found in total.
+          {result.scoring_error ? ` ${result.scoring_error}` : ''}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function Overview({ summary, onImported }: { summary: Summary; onImported: () => void }) {
   const rate = summary.response_rate;
   return (
     <>
@@ -112,6 +220,7 @@ function Overview({ summary }: { summary: Summary }) {
           ))}
         </div>
       </section>
+      <DiscoveryPanel onImported={onImported} />
       <section className="panel">
         <header className="panel-head">
           <h2>Next</h2>
@@ -362,7 +471,14 @@ export default function App() {
           <ErrorBanner message={summary.error} onRetry={summary.reload} />
         ) : null}
 
-        {view === 'overview' && summary.data ? <Overview summary={summary.data} /> : null}
+        {view === 'overview' && summary.data ? (
+          <Overview
+            summary={summary.data}
+            onImported={() => {
+              summary.reload();
+            }}
+          />
+        ) : null}
         {view === 'overview' && summary.loading ? <p className="muted">Loading summary…</p> : null}
 
         {view === 'jobs' ? <JobsView onSaved={applications.reload} /> : null}

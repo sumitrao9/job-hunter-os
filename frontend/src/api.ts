@@ -41,6 +41,23 @@ export interface Application {
   created_at: string | null;
 }
 
+export interface DiscoverySource {
+  kind: string;
+  company?: string | null;
+  url: string;
+  name?: string | null;
+}
+
+export interface DiscoveryResult {
+  imported: number;
+  duplicates: number;
+  failed: number;
+  total_found: number;
+  scored?: number;
+  scoring_error?: string;
+  sources?: { source?: string; status?: string; error?: string; jobs_found?: number }[];
+}
+
 export interface Summary {
   total_jobs?: number;
   matching_jobs?: number;
@@ -92,6 +109,12 @@ export const api = {
     request<Application>(`/api/applications/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+  discoverySources: () => request<{ sources: DiscoverySource[] }>('/api/discovery/sources'),
+  runDiscovery: (sources: DiscoverySource[]) =>
+    request<DiscoveryResult>('/api/discovery/run', {
+      method: 'POST',
+      body: JSON.stringify({ sources, score: true }),
     }),
   health: () => request<{ status: string }>('/api/health/quick'),
 };

@@ -33,6 +33,16 @@ from app.services.matching import score_job_against_profile
 def _clean_text(value: Any) -> str:
     if value is None:
         return ""
+    # ATS payloads nest location as {"name": "Berlin; Remote"} and JobSpy returns
+    # dicts for salary; str() would leak the Python repr into the UI.
+    if isinstance(value, dict):
+        for key in ("name", "location", "text", "value", "address"):
+            nested = value.get(key)
+            if isinstance(nested, str) and nested.strip():
+                return _clean_text(nested)
+        return ""
+    if isinstance(value, (list, tuple)):
+        return "; ".join(part for part in (_clean_text(v) for v in value) if part)
     text = str(value)
     text = unescape(text)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -819,7 +829,9 @@ def run_source(source: dict) -> dict:
                         salary_max=item.get("salary_max"),
                         description=item.get("description"),
                         url=url,
-                        source=f"{source.get('adapter', '')}:{source_name}",
+                        # `adapter` is already resolved from adapter/kind above; reading it
+                        # from the raw dict produced labels like ":GitLab".
+                        source=f"{adapter}:{source_name}",
                         status="discovered",
                     )
                     db.add(job)

@@ -123,7 +123,33 @@ def run_discovery_endpoint(request: DiscoveryRequest, db: Session = Depends(get_
     )
     if not sources:
         raise HTTPException(status_code=400, detail="No job sources selected.")
-    return discover(sources, max_workers=4)
+    result = discover(sources, max_workers=4)
+
+    # Newly imported jobs are scored inside each source run only when a profile
+    # exists, so the flag has to be honoured here rather than dropped.
+    if request.score:
+        profile = db.query(Profile).first()
+        if not profile:
+            result["scoring_error"] = (
+                "No profile yet, so jobs were imported unscored. Add skills to your "
+                "profile to get match scores."
+            )
+        else:
+            unscored = (
+                db.query(Job)
+                .filter(Job.match_score.is_(None))
+                .order_by(Job.created_at.desc())
+                .limit(500)
+                .all()
+            )
+            for job in unscored:
+                scored = score_job_against_profile(profile, job)
+                job.match_score = scored.score
+                job.match_evidence = scored.evidence
+            db.commit()
+            result["scored"] = len(unscored)
+
+    return result
 
 
 @router.post("/score")
