@@ -1,0 +1,380 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, type Application, type ApplicationStatus, type Job, type Summary } from './api';
+
+type View = 'overview' | 'jobs' | 'pipeline';
+
+const PIPELINE: { status: ApplicationStatus; label: string }[] = [
+  { status: 'discovered', label: 'Discovered' },
+  { status: 'preparing', label: 'Preparing' },
+  { status: 'awaiting_approval', label: 'Awaiting approval' },
+  { status: 'submitted', label: 'Submitted' },
+  { status: 'interview', label: 'Interview' },
+  { status: 'offer', label: 'Offer' },
+  { status: 'rejected', label: 'Rejected' },
+];
+
+function useAsync<T>(load: () => Promise<T>, deps: unknown[] = []) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const run = useCallback(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    load()
+      .then((value) => {
+        if (!cancelled) setData(value);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  useEffect(run, [run]);
+  return { data, error, loading, reload: run };
+}
+
+const money = (value: number | null) =>
+  value == null ? '—' : `$${Math.round(value / 1000)}k`;
+
+function StatusPill({ status }: { status: string | null }) {
+  const key = status ?? 'discovered';
+  return <span className={`pill pill-${key}`}>{key.replace(/_/g, ' ')}</span>;
+}
+
+function Kpi({ label, value, note }: { label: string; value: string | number; note?: string }) {
+  return (
+    <div className="kpi">
+      <span className="kpi-label">{label}</span>
+      <strong className="kpi-value">{value}</strong>
+      {note ? <span className="kpi-note">{note}</span> : null}
+    </div>
+  );
+}
+
+function Empty({ title, hint }: { title: string; hint: string }) {
+  return (
+    <div className="empty">
+      <p className="empty-title">{title}</p>
+      <p className="muted">{hint}</p>
+    </div>
+  );
+}
+
+function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="error" role="alert">
+      <div>
+        <p className="error-title">The backend did not answer</p>
+        <p className="muted small">{message}</p>
+      </div>
+      <button className="btn" type="button" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function Overview({ summary }: { summary: Summary }) {
+  const rate = summary.response_rate;
+  return (
+    <>
+      <div className="kpis">
+        <Kpi label="Jobs tracked" value={summary.total_jobs ?? 0} note={`${summary.matching_jobs ?? 0} scored`} />
+        <Kpi label="Applications" value={summary.applications ?? 0} note={`${summary.recent_applications ?? 0} this week`} />
+        <Kpi label="Submitted" value={summary.submitted ?? 0} note={`${summary.interviews ?? 0} interview rounds`} />
+        <Kpi label="Response rate" value={rate == null ? '—' : `${rate}%`} note={`${summary.offers ?? 0} offers`} />
+      </div>
+      <section className="panel">
+        <header className="panel-head">
+          <h2>Where things stand</h2>
+          <p className="muted small">
+            Nothing is submitted automatically. Every application stops at “awaiting approval”.
+          </p>
+        </header>
+        <div className="funnel">
+          {(['submitted', 'interviews', 'offers', 'rejected'] as const).map((key) => (
+            <div className="funnel-row" key={key}>
+              <span>{key[0].toUpperCase() + key.slice(1)}</span>
+              <div className="bar" aria-hidden="true">
+                <i style={{ width: `${Math.min(100, (Number(summary[key] ?? 0) / Math.max(1, summary.applications ?? 1)) * 100)}%` }} />
+              </div>
+              <strong>{summary[key] ?? 0}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="panel">
+        <header className="panel-head">
+          <h2>Next</h2>
+        </header>
+        <p className="muted">
+          {summary.upcoming_follow_ups
+            ? `${summary.upcoming_follow_ups} follow-up${summary.upcoming_follow_ups === 1 ? '' : 's'} due.`
+            : 'No follow-ups scheduled. Discovery is the next useful step.'}
+        </p>
+      </section>
+    </>
+  );
+}
+
+function JobsView({ onSaved }: { onSaved: () => void }) {
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [saving, setSaving] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { data, error, loading, reload } = useAsync(() => api.jobs({ search: query, limit: 60 }), [query]);
+
+  const add = async (job: Job) => {
+    setSaving(job.id);
+    setNotice(null);
+    try {
+      await api.createApplication({
+        company: job.company ?? 'Unknown company',
+        job_title: job.title ?? 'Untitled role',
+        job_url: job.url,
+        source: job.source,
+        match_score: job.match_score,
+        status: 'discovered',
+      });
+      setNotice(`Added “${job.title ?? 'role'}” to the pipeline.`);
+      onSaved();
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  return (
+    <section className="panel">
+      <header className="panel-head row">
+        <div>
+          <h2>Jobs</h2>
+          <p className="muted small">{data ? `${data.length} listings` : 'Loading listings'}</p>
+        </div>
+        <form
+          className="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setQuery(search.trim());
+          }}
+        >
+          <input
+            type="search"
+            placeholder="Search title, company, location"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Search jobs"
+          />
+          <button className="btn" type="submit">
+            Search
+          </button>
+        </form>
+      </header>
+
+      {notice ? <p className="notice">{notice}</p> : null}
+      {loading ? <p className="muted">Loading…</p> : null}
+      {error ? <ErrorBanner message={error} onRetry={reload} /> : null}
+
+      {!loading && !error && data && data.length === 0 ? (
+        <Empty
+          title="No listings yet"
+          hint="Run a discovery source from the backend, or import a job board export."
+        />
+      ) : null}
+
+      {data && data.length > 0 ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Role</th>
+                <th scope="col">Company</th>
+                <th scope="col">Location</th>
+                <th scope="col">Salary</th>
+                <th scope="col">Match</th>
+                <th scope="col"><span className="sr">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((job) => (
+                <tr key={job.id}>
+                  <td>
+                    <a href={job.url ?? '#'} target="_blank" rel="noopener noreferrer">
+                      {job.title ?? 'Untitled role'}
+                    </a>
+                    <span className="source">{job.source ?? 'unknown source'}</span>
+                  </td>
+                  <td>{job.company ?? '—'}</td>
+                  <td>{job.remote ? 'Remote' : job.location ?? '—'}</td>
+                  <td>{money(job.salary_min)} – {money(job.salary_max)}</td>
+                  <td>{job.match_score == null ? '—' : Math.round(job.match_score)}</td>
+                  <td className="right">
+                    <button
+                      className="btn btn-quiet"
+                      type="button"
+                      disabled={saving === job.id}
+                      onClick={() => void add(job)}
+                    >
+                      {saving === job.id ? 'Adding…' : 'Track'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function PipelineView({ apps, onChange }: { apps: Application[]; onChange: () => void }) {
+  const [moving, setMoving] = useState<string | null>(null);
+  const columns = useMemo(
+    () =>
+      PIPELINE.map((column) => ({
+        ...column,
+        items: apps.filter((app) => (app.status ?? 'discovered') === column.status),
+      })),
+    [apps],
+  );
+
+  const move = async (app: Application, status: ApplicationStatus) => {
+    setMoving(app.id);
+    try {
+      await api.setStatus(app.id, status);
+      onChange();
+    } finally {
+      setMoving(null);
+    }
+  };
+
+  if (apps.length === 0) {
+    return (
+      <section className="panel">
+        <header className="panel-head"><h2>Pipeline</h2></header>
+        <Empty title="The pipeline is empty" hint="Track a job from the Jobs view to start it here." />
+      </section>
+    );
+  }
+
+  return (
+    <section className="panel">
+      <header className="panel-head">
+        <h2>Pipeline</h2>
+        <p className="muted small">Change a stage only when you have actually done it.</p>
+      </header>
+      <div className="board">
+        {columns.map((column) => (
+          <div className="column" key={column.status}>
+            <h3>
+              {column.label} <span className="count">{column.items.length}</span>
+            </h3>
+            {column.items.map((app) => (
+              <article className="card" key={app.id}>
+                <p className="card-title">{app.job_title ?? 'Untitled role'}</p>
+                <p className="muted small">{app.company ?? 'Unknown company'}</p>
+                <div className="card-foot">
+                  <StatusPill status={app.status} />
+                  <select
+                    aria-label={`Move ${app.job_title ?? 'application'}`}
+                    value={app.status ?? 'discovered'}
+                    disabled={moving === app.id}
+                    onChange={(event) => void move(app, event.target.value as ApplicationStatus)}
+                  >
+                    {PIPELINE.map((option) => (
+                      <option key={option.status} value={option.status}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </article>
+            ))}
+            {column.items.length === 0 ? <p className="column-empty">—</p> : null}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default function App() {
+  const [view, setView] = useState<View>('overview');
+  const summary = useAsync<Summary>(() => api.summary(), []);
+  const applications = useAsync<Application[]>(() => api.applications(), []);
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">JH</span>
+          <span>
+            <strong>Job Hunter OS</strong>
+            <span className="muted small block">local-first</span>
+          </span>
+        </div>
+        <nav aria-label="Views">
+          {(['overview', 'jobs', 'pipeline'] as View[]).map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={view === item ? 'nav-item active' : 'nav-item'}
+              aria-current={view === item ? 'page' : undefined}
+              onClick={() => setView(item)}
+            >
+              {item[0].toUpperCase() + item.slice(1)}
+            </button>
+          ))}
+        </nav>
+        <p className="sidebar-note muted small">
+          Your data stays on this machine. Nothing is submitted without your approval.
+        </p>
+      </aside>
+
+      <main className="content">
+        <header className="topbar">
+          <div>
+            <h1>{view === 'overview' ? 'Overview' : view === 'jobs' ? 'Jobs' : 'Pipeline'}</h1>
+            <p className="muted small">
+              {applications.data ? `${applications.data.length} applications tracked` : 'loading'}
+            </p>
+          </div>
+          <button className="btn btn-quiet" type="button" onClick={() => {
+            summary.reload();
+            applications.reload();
+          }}>
+            Refresh
+          </button>
+        </header>
+
+        {summary.error && view === 'overview' ? (
+          <ErrorBanner message={summary.error} onRetry={summary.reload} />
+        ) : null}
+
+        {view === 'overview' && summary.data ? <Overview summary={summary.data} /> : null}
+        {view === 'overview' && summary.loading ? <p className="muted">Loading summary…</p> : null}
+
+        {view === 'jobs' ? <JobsView onSaved={applications.reload} /> : null}
+
+        {view === 'pipeline' ? (
+          applications.error ? (
+            <ErrorBanner message={applications.error} onRetry={applications.reload} />
+          ) : (
+            <PipelineView apps={applications.data ?? []} onChange={applications.reload} />
+          )
+        ) : null}
+      </main>
+    </div>
+  );
+}
