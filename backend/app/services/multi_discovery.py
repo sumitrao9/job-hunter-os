@@ -946,7 +946,7 @@ def discover_jobs(search_term: str = "Python Developer", location: str = "Remote
     """Convenience wrapper for job discovery."""
     from app.database import SessionLocal
     from app.models import JobSource
-    
+
     db = SessionLocal()
     try:
         if sources is None:
@@ -954,7 +954,7 @@ def discover_jobs(search_term: str = "Python Developer", location: str = "Remote
             sources = [{"source_name": getattr(s, "source_name", getattr(s, "name", "unknown")), "adapter": s.adapter, "base_url": s.base_url, "search_url": getattr(s, "search_url", getattr(s, "base_url", None)), "enabled": s.enabled} for s in sources]
         if not sources:
             return []
-        result = discover(sources, max_workers=4)
+        discover(sources, max_workers=4)
         # Return jobs from DB
         from app.models import Job
         jobs = db.query(Job).order_by(Job.scraped_at.desc()).limit(limit).all()

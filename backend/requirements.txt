@@ -12,9 +12,11 @@ python-dotenv>=1.0.0
 pytest>=8.0.0
 httpx>=0.27.0
 feedparser>=6.0.0
-python-jobspy>=1.14.0
-remotive>=0.1.0
-usajobs>=1.0.0
+# python-jobspy publishes `jobspy`; 1.14 never existed (latest is 1.5.0).
+python-jobspy>=1.5.0
+# USAJOBS and Remotive are consumed through their REST APIs with `requests`
+# (see services/multi_discovery.py), so no client package is required. The
+# `remotive` distribution does not exist on PyPI at all.
 # litellm is optional — enables multi-provider LLM support (OpenAI, Anthropic, etc.)
 # Install with: pip install litellm
 scikit-learn>=1.4.0
