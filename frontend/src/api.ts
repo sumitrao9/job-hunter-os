@@ -58,6 +58,20 @@ export interface DiscoveryResult {
   sources?: { source?: string; status?: string; error?: string; jobs_found?: number }[];
 }
 
+export interface Profile {
+  full_name?: string | null;
+  email?: string | null;
+  location?: string | null;
+  preferred_locations?: string[] | null;
+  skills?: string[] | null;
+  desired_roles?: string[] | null;
+  min_salary?: number | null;
+  preferred_salary?: number | null;
+  remote_preference?: string | null;
+  experience_level?: string | null;
+  search_keywords?: string[] | null;
+}
+
 export interface Summary {
   total_jobs?: number;
   matching_jobs?: number;
@@ -88,11 +102,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   summary: () => request<Summary>('/api/dashboard/summary'),
-  jobs: (params: { search?: string; limit?: number; sort?: string } = {}) => {
+  jobs: (params: { search?: string; limit?: number; sort?: string; minScore?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.search) query.set('search', params.search);
     if (params.limit) query.set('limit', String(params.limit));
     if (params.sort) query.set('sort', params.sort);
+    if (params.minScore) query.set('min_score', String(params.minScore));
     const suffix = query.toString();
     return request<Job[]>(`/api/jobs/${suffix ? `?${suffix}` : ''}`);
   },
@@ -109,6 +124,14 @@ export const api = {
     request<Application>(`/api/applications/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
+    }),
+  profile: () => request<Profile>('/api/profile/'),
+  saveProfile: (profile: Profile) =>
+    request<Profile>('/api/profile/', { method: 'POST', body: JSON.stringify(profile) }),
+  rescore: (unscoredOnly: boolean) =>
+    request<{ scored: number; message: string }>('/api/discovery/score', {
+      method: 'POST',
+      body: JSON.stringify({ unscored_only: unscoredOnly, limit: 500 }),
     }),
   discoverySources: () => request<{ sources: DiscoverySource[] }>('/api/discovery/sources'),
   runDiscovery: (sources: DiscoverySource[]) =>

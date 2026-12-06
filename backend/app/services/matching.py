@@ -32,6 +32,11 @@ REMOTE_TOKENS = {"remote", "anywhere", "wfh", "workfromhome", "distributed", "vi
 # Seniority ordering used to compare a job's implied level to the target level.
 SENIORITY_ORDER = ["junior", "entry", "intern", "mid", "intermediate", "senior", "staff", "lead", "principal", "director"]
 
+# Overlapping skills needed for full skill credit. Chosen so a posting that
+# names five of your skills scores as highly as one that names twenty: after
+# that point the extra matches say little about fit.
+SKILL_TARGET_HITS = 5
+
 WEIGHTS = {
     "skills": 45,
     "role": 20,
@@ -199,11 +204,14 @@ def score_job_against_profile(profile: Profile, job: Job) -> MatchResult:
     # --- Skills (45) ---
     hits = matched_skills(profile_skills, haystack)
     if profile_skills:
-        coverage = len(hits) / len(profile_skills)
+        # Credit is earned by how much of the posting you can cover, not by
+        # dividing by the profile's breadth: that made every added skill lower
+        # every score, punishing a candidate for knowing more.
+        coverage = min(1.0, len(hits) / SKILL_TARGET_HITS)
         earned = round(WEIGHTS["skills"] * coverage)
         result.components["skills"] = earned
         if hits:
-            result.evidence.append(f"Skill match ({len(hits)}/{len(profile_skills)}): {', '.join(hits[:8])}")
+            result.evidence.append(f"Skill match: {', '.join(hits[:8])}")
         missing = [s for s in profile_skills if s not in hits]
         if missing and len(missing) <= 8:
             result.gaps.append(f"Not mentioned in posting: {', '.join(missing[:8])}")
