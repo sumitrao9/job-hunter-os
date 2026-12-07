@@ -20,3 +20,4 @@ python-jobspy>=1.5.0
 # litellm is optional — enables multi-provider LLM support (OpenAI, Anthropic, etc.)
 # Install with: pip install litellm
 scikit-learn>=1.4.0
+jinja2>=3.1.0
