@@ -17,6 +17,7 @@ from app.routers import (
     cover_letter,
     dashboard,
     discovery,
+    email_outreach,
     follow_ups,
     jobs,
     matching,
@@ -94,6 +95,7 @@ app.include_router(auto_apply.router)
 app.include_router(multi_discovery.router)
 app.include_router(health_router.router)
 app.include_router(backup.router)
+app.include_router(email_outreach.router)
 
 # Run self-healing checks at startup.
 from app.routers.health import check_and_repair

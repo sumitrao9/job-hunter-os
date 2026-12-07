@@ -1,11 +1,144 @@
 import uuid
 from datetime import datetime
+from enum import Enum as PyEnum
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, Index
 from sqlalchemy.dialects.sqlite import JSON
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+
+
+class EmailStatus(str, PyEnum):
+    DRAFT = "draft"
+    QUEUED = "queued"
+    SENDING = "sending"
+    SENT = "sent"
+    DELIVERED = "delivered"
+    OPENED = "opened"
+    CLICKED = "clicked"
+    REPLIED = "replied"
+    BOUNCED = "bounced"
+    FAILED = "failed"
+    SPAM_COMPLAINT = "spam_complaint"
+
+
+class EmailType(str, PyEnum):
+    JOB_APPLICATION = "job_application"
+    NETWORKING = "networking"
+    FOLLOW_UP = "follow_up"
+    REFERRAL_REQUEST = "referral_request"
+    THANK_YOU = "thank_you"
+    CUSTOM = "custom"
+
+
+class EmailLog(Base):
+    __tablename__ = "email_logs"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    message_id = Column(String(255), unique=True, index=True)
+    to_email = Column(String(255), index=True)
+    to_name = Column(String(255), nullable=True)
+    cc_emails = Column(Text, nullable=True)
+    bcc_emails = Column(Text, nullable=True)
+    from_email = Column(String(255))
+    from_name = Column(String(255), nullable=True)
+    reply_to = Column(String(255), nullable=True)
+    subject = Column(String(500))
+    body_text = Column(Text)
+    body_html = Column(Text)
+    email_type = Column(String(50), index=True)
+    attachments = Column(Text, nullable=True)
+    status = Column(String(30), default=EmailStatus.DRAFT.value, index=True)
+    error_message = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    delivered_at = Column(DateTime, nullable=True)
+    opened_at = Column(DateTime, nullable=True)
+    clicked_at = Column(DateTime, nullable=True)
+    replied_at = Column(DateTime, nullable=True)
+    open_count = Column(Integer, default=0)
+    click_count = Column(Integer, default=0)
+    tracking_pixel_id = Column(String(64), unique=True, index=True)
+    retry_count = Column(Integer, default=0)
+    last_retry_at = Column(DateTime, nullable=True)
+    scheduled_at = Column(DateTime, nullable=True, index=True)
+    application_id = Column(PG_UUID(as_uuid=True), ForeignKey("applications.id"), nullable=True, index=True)
+    contact_id = Column(PG_UUID(as_uuid=True), ForeignKey("contacts.id"), nullable=True, index=True)
+    campaign_id = Column(PG_UUID(as_uuid=True), ForeignKey("email_campaigns.id"), nullable=True, index=True)
+    meta = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    application = relationship("Application", back_populates="emails")
+    contact = relationship("Contact", back_populates="emails")
+    campaign = relationship("EmailCampaign", back_populates="emails")
+
+    __table_args__ = (
+        Index("ix_email_logs_status_scheduled", "status", "scheduled_at"),
+        Index("ix_email_logs_to_email_status", "to_email", "status"),
+    )
+
+
+class EmailCampaign(Base):
+    __tablename__ = "email_campaigns"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String(255))
+    description = Column(Text, nullable=True)
+    email_type = Column(String(50))
+    template_name = Column(String(100))
+    subject_template = Column(String(500))
+    body_html_template = Column(Text)
+    body_text_template = Column(Text)
+    from_email = Column(String(255))
+    from_name = Column(String(255), nullable=True)
+    reply_to = Column(String(255), nullable=True)
+    daily_limit = Column(Integer, default=100)
+    delay_between_sends = Column(Integer, default=30)
+    status = Column(String(30), default="draft")
+    total_recipients = Column(Integer, default=0)
+    sent_count = Column(Integer, default=0)
+    failed_count = Column(Integer, default=0)
+    track_opens = Column(Boolean, default=True)
+    track_clicks = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+
+    emails = relationship("EmailLog", back_populates="campaign")
+
+
+class Contact(Base):
+    __tablename__ = "contacts"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    first_name = Column(String(100))
+    last_name = Column(String(100))
+    email = Column(String(255), unique=True, index=True)
+    linkedin_url = Column(String(500), nullable=True)
+    twitter_handle = Column(String(100), nullable=True)
+    company = Column(String(255), nullable=True)
+    title = Column(String(255), nullable=True)
+    location = Column(String(255), nullable=True)
+    timezone = Column(String(50), nullable=True)
+    source = Column(String(100))
+    source_url = Column(String(500), nullable=True)
+    notes = Column(Text, nullable=True)
+    tags = Column(Text, nullable=True)
+    outreach_status = Column(String(30), default="new")
+    last_contacted_at = Column(DateTime, nullable=True)
+    next_follow_up_at = Column(DateTime, nullable=True, index=True)
+    follow_up_count = Column(Integer, default=0)
+    consent_given = Column(Boolean, default=False)
+    consent_date = Column(DateTime, nullable=True)
+    unsubscribe_token = Column(String(64), unique=True, index=True)
+    unsubscribed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    emails = relationship("EmailLog", back_populates="contact")
 
 
 class Profile(Base):
@@ -99,6 +232,7 @@ class Application(Base):
 
     job = relationship("Job")
     resume = relationship("Resume")
+    emails = relationship("EmailLog", back_populates="application")
 
 
 class AgentLog(Base):
