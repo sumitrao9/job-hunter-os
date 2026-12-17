@@ -120,3 +120,17 @@ MIT License - see [LICENSE](LICENSE) for details.
 - Unified Electron update channel and installer
 
 **Compatible versions:** `job-hunter-os@main` (backend: 53 tests pass; frontend: built, tsc + vite build pass)
+
+## Recruiter Quick-Check
+
+### Try it live (Docker)
+```bash
+docker compose up --build
+# UI: http://localhost:5173   API: http://localhost:8000   Docs: http://localhost:8000/docs
+```
+
+### How to contribute
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Issues labeled `good first issue` + `help wanted` are starter-friendly — comment before starting.
+
+### Stay live
+Designed to run via `docker compose` and stay up for review. CI runs on every push.
