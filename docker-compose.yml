@@ -18,6 +18,19 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_BASE=http://web:8000
+    depends_on:
+      - app
+    restart: unless-stopped
 
   n8n:
     image: n8nio/n8n:latest
@@ -31,6 +44,7 @@ services:
       - N8N_PASSWORD=admin
     volumes:
       - n8n_data:/home/node/.n8n
+    restart: unless-stopped
 
 volumes:
   job_hunter_data:
